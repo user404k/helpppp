@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "helpppp",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "not_found_handling": "single-page-application"
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "helpppp-db",
+      "database_id": "07b619d0-c3a3-417a-a707-2e3bff037761",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Enable R2 in Cloudflare Dashboard, then run: npx wrangler r2 bucket create helpppp-library
+  // and uncomment below to also store/download raw uploaded PDF binaries:
+  // "r2_buckets": [
+  //   {
+  //     "binding": "LIBRARY_BUCKET",
+  //     "bucket_name": "helpppp-library"
+  //   }
+  // ],
+  "vars": {
+    "APP_NAME": "helpppp",
+    "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "GEMINI_MODEL": "gemini-4-hydrogen"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  }
+}

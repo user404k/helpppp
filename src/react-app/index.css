@@ -1,0 +1,338 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --paper: #FAF9F6;
+    --surface: #FFFFFF;
+    --ink: #141413;
+    --ink-muted: #6B6964;
+    --ink-soft: #96938D;
+    --line: #E8E5DE;
+    --line-strong: #D2CEC4;
+  }
+
+  .dark {
+    --paper: #111110;
+    --surface: #181816;
+    --ink: #F4F3EE;
+    --ink-muted: #A19E97;
+    --ink-soft: #6F6C66;
+    --line: #262623;
+    --line-strong: #3A3934;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--paper);
+    color: var(--ink);
+    scroll-behavior: smooth;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button, a, [role="button"] {
+    touch-action: manipulation;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Subtle luxury stationery surface elevation */
+.studio-card {
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 1px 2px rgba(20, 20, 19, 0.03),
+    0 16px 40px -20px rgba(20, 20, 19, 0.08);
+}
+
+.dark .studio-card {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 20px 50px -24px rgba(0, 0, 0, 0.65);
+}
+
+/* Subtle architectural dot grid whisper */
+.studio-canvas {
+  background-image: radial-gradient(rgba(20, 20, 19, 0.055) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.dark .studio-canvas {
+  background-image: radial-gradient(rgba(244, 243, 238, 0.055) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Smooth architectural transition */
+.studio-lift {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 220ms ease,
+              box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 220ms ease;
+}
+
+.studio-lift:hover {
+  transform: translateY(-2px);
+}
+
+/* Quiet fade-in for progressive disclosure */
+@keyframes studioFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-studio-in {
+  animation: studioFadeUp 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Rendered Word document preview inside clean paper sheet */
+.docx-sheet {
+  font-family: var(--font-sans);
+  line-height: 1.7;
+  color: #141413;
+}
+
+.docx-sheet h1 {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin-top: 1.4rem;
+  margin-bottom: 0.65rem;
+  letter-spacing: -0.025em;
+  color: #141413;
+}
+
+.docx-sheet h2 {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  margin-top: 1.2rem;
+  margin-bottom: 0.5rem;
+  letter-spacing: -0.02em;
+  color: #1f1f1d;
+}
+
+.docx-sheet h3 {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-top: 1rem;
+  margin-bottom: 0.4rem;
+  color: #363532;
+}
+
+.docx-sheet p {
+  margin-bottom: 0.7rem;
+}
+
+.docx-sheet ul, .docx-sheet ol {
+  margin-left: 1.4rem;
+  margin-bottom: 0.8rem;
+}
+
+.docx-sheet ul {
+  list-style-type: disc;
+}
+
+.docx-sheet ol {
+  list-style-type: decimal;
+}
+
+.docx-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 639px) {
+  .docx-sheet {
+    font-size: 0.95rem;
+    line-height: 1.62;
+    overflow-wrap: break-word;
+    word-break: break-word;
+  }
+
+  .docx-sheet h1 {
+    font-size: 1.4rem;
+  }
+
+  .docx-sheet h2 {
+    font-size: 1.18rem;
+  }
+
+  .docx-sheet h3 {
+    font-size: 1.02rem;
+  }
+
+  .docx-sheet ul, .docx-sheet ol {
+    margin-left: 1.15rem;
+  }
+
+  .docx-sheet table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    font-size: 0.82rem;
+    word-break: normal;
+    overflow-wrap: normal;
+  }
+
+  .docx-sheet th, .docx-sheet td {
+    min-width: 6.5rem;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+}
+
+/* Hide scrollbars cleanly on horizontal mobile chip/jump strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* iOS / Android safe-area padding helpers */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pb-safe-lg {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+.docx-sheet th, .docx-sheet td {
+  border: 1px solid #d6d3cb;
+  padding: 0.55rem 0.7rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.docx-sheet th {
+  background-color: #f4f2ec;
+  font-weight: 600;
+}
+
+.docx-sheet img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.375rem;
+  margin: 0.75rem 0;
+}
+
+/* Monochrome slide cards for .pptx / .ppt preview & PDF export */
+.docx-sheet .slide-card {
+  border: 1px solid #e8e5de;
+  border-radius: 0.85rem;
+  padding: 1.35rem 1.5rem;
+  margin-bottom: 1.15rem;
+  background: #ffffff;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.docx-sheet .slide-meta {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #96938d;
+  margin-bottom: 0.45rem;
+}
+
+.docx-sheet .slide-card h2 {
+  margin-top: 0;
+  margin-bottom: 0.65rem;
+  font-size: 1.32rem;
+  color: #141413;
+}
+
+.docx-sheet .slide-notes {
+  margin-top: 0.9rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed #e0ddd5;
+  font-size: 0.86rem;
+  color: #5b5954;
+}
+
+.docx-sheet .slide-notes p {
+  margin-bottom: 0;
+}
+
+.docx-sheet .slide-notes-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #96938d;
+  margin-bottom: 0.25rem;
+}
+
+/* Vector-sharp print layout for one-click "Print / Save PDF" */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #141413 !important;
+  }
+
+  .studio-canvas {
+    background-image: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+    color: #141413 !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+}
