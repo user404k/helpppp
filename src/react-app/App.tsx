@@ -25,7 +25,9 @@ import type {
 import { fetchCapabilities, testGeminiKeyApi } from './lib/api';
 import {
   deleteNotesFromHistory,
+  dismissKeyPromptForSession,
   groupNotesBySubject,
+  isKeyPromptDismissedForSession,
   loadDarkMode,
   loadNotesHistory,
   loadStudentContext,
@@ -35,6 +37,7 @@ import {
   saveStudentContext,
   saveUserGeminiKey,
 } from './lib/storage';
+import { ApiKeyPromptModal } from './components/ApiKeyPromptModal';
 import { WordToPdfView } from './components/WordToPdfView';
 import { NotesStudioView } from './components/NotesStudioView';
 import { QuizView } from './components/QuizView';
@@ -55,6 +58,9 @@ export default function App() {
   const [libraryFilter, setLibraryFilter] = useState<'' | 'pyq' | 'notes'>('');
   const [showKeyDrawer, setShowKeyDrawer] = useState(false);
   const [userGeminiKey, setUserGeminiKey] = useState<string>(() => loadUserGeminiKey());
+  const [showKeyPrompt, setShowKeyPrompt] = useState<boolean>(
+    () => !loadUserGeminiKey() && !isKeyPromptDismissedForSession(),
+  );
   const [keyDraft, setKeyDraft] = useState<string>(() => loadUserGeminiKey());
   const [showKeyText, setShowKeyText] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
@@ -101,6 +107,19 @@ export default function App() {
     setUserGeminiKey('');
     setKeyDraft('');
     setKeyStatus({ ok: true, text: 'Key removed from this browser.' });
+  };
+
+  const handleDismissKeyPrompt = () => {
+    dismissKeyPromptForSession();
+    setShowKeyPrompt(false);
+  };
+
+  const handleConnectKeyFromPrompt = (key: string) => {
+    saveUserGeminiKey(key);
+    setUserGeminiKey(key);
+    setKeyDraft(key);
+    dismissKeyPromptForSession();
+    setShowKeyPrompt(false);
   };
 
   const groupedHistory = useMemo(() => groupNotesBySubject(history), [history]);
@@ -628,6 +647,13 @@ export default function App() {
           </aside>
         </div>
       )}
+
+      {/* Centered API Key Prompt (Accept / Deny) */}
+      <ApiKeyPromptModal
+        open={showKeyPrompt && !showHistory && !showKeyDrawer && !userGeminiKey}
+        onDeny={handleDismissKeyPrompt}
+        onSaveKey={handleConnectKeyFromPrompt}
+      />
     </div>
   );
 }

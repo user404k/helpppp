@@ -4,6 +4,7 @@ const CONTEXT_KEY = 'helpppp_student_context_v1';
 const HISTORY_KEY = 'helpppp_notes_history_v1';
 const THEME_KEY = 'helpppp_theme_v1';
 const GEMINI_KEY_STORAGE = 'helpppp_gemini_key_v1';
+const GEMINI_PROMPT_DISMISSED_SESSION_KEY = 'helpppp_gemini_prompt_dismissed_v1';
 const NOTES_VIEW_MODE_KEY = 'helpppp_notes_view_mode_v1';
 const DONE_TOPICS_KEY = 'helpppp_done_topics_v1';
 const RECENT_DRIVES_KEY = 'helpppp_recent_drives_v1';
@@ -111,6 +112,22 @@ export function saveUserGeminiKey(key: string): void {
     }
   } catch {
     // ignore quota errors
+  }
+}
+
+export function isKeyPromptDismissedForSession(): boolean {
+  try {
+    return sessionStorage.getItem(GEMINI_PROMPT_DISMISSED_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function dismissKeyPromptForSession(): void {
+  try {
+    sessionStorage.setItem(GEMINI_PROMPT_DISMISSED_SESSION_KEY, '1');
+  } catch {
+    // ignore storage errors
   }
 }
 
