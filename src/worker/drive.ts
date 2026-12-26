@@ -263,13 +263,12 @@ async function listFolderViaApi(folderId: string, apiKey: string): Promise<Drive
 
 async function listFolderViaPublicHtml(folderId: string): Promise<DriveListResponse> {
   const url = `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}#list`;
-  const res = await fetch(url, {
+  const res = await fetchAllowedGoogleUrl(url, {
     headers: {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       Accept: 'text/html,application/xhtml+xml',
     },
-    redirect: 'follow',
     signal: AbortSignal.timeout(TIMEOUT_MS.driveList),
   });
 
@@ -357,9 +356,8 @@ async function probeSingleFile(target: ParsedDriveTarget, apiKey?: string): Prom
         ? `https://docs.google.com/presentation/d/${target.id}/view`
         : `https://drive.google.com/file/d/${target.id}/view`;
 
-  const res = await fetch(viewUrl, {
+  const res = await fetchAllowedGoogleUrl(viewUrl, {
     headers: { 'User-Agent': 'Mozilla/5.0' },
-    redirect: 'follow',
     signal: AbortSignal.timeout(TIMEOUT_MS.driveList),
   }).catch(() => null);
 
@@ -483,6 +481,29 @@ function checkAllowedGoogleHost(urlStr: string): boolean {
   }
 }
 
+/** Fetches a Google URL while validating every redirect hop against ALLOWED_DOWNLOAD_HOSTS. */
+async function fetchAllowedGoogleUrl(
+  startUrl: string,
+  init: Omit<RequestInit, 'redirect'>,
+  maxRedirects = 5,
+): Promise<Response> {
+  let current = startUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    if (!checkAllowedGoogleHost(current)) {
+      throw new Error('Blocked redirect to non-Google host.');
+    }
+    const res = await fetch(current, { ...init, redirect: 'manual' });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location) return res;
+      current = new URL(location, current).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new Error('Too many redirects from Google Drive.');
+}
+
 /** Downloads a public Google Drive file or auto-exports Google Docs (.docx) / Slides (.pptx). */
 export async function downloadGoogleDriveFile(
   env: WorkerEnv,
@@ -524,12 +545,11 @@ export async function downloadGoogleDriveFile(
   for (const url of candidateUrls) {
     if (!checkAllowedGoogleHost(url)) continue;
     try {
-      const res = await fetch(url, {
+      const res = await fetchAllowedGoogleUrl(url, {
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         },
-        redirect: 'follow',
         signal: AbortSignal.timeout(TIMEOUT_MS.driveDownload),
       });
 
@@ -561,8 +581,7 @@ export async function downloadGoogleDriveFile(
         if (confirmMatch?.[1]) {
           const confirmUrl = decodeHtmlEntities(confirmMatch[1]);
           if (checkAllowedGoogleHost(confirmUrl)) {
-            const confirmRes = await fetch(confirmUrl, {
-              redirect: 'follow',
+            const confirmRes = await fetchAllowedGoogleUrl(confirmUrl, {
               signal: AbortSignal.timeout(TIMEOUT_MS.driveDownload),
             });
             if (confirmRes.ok && !(confirmRes.headers.get('content-type') || '').includes('text/html')) {

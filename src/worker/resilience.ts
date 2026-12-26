@@ -1,5 +1,5 @@
 import type { Context, MiddlewareHandler } from 'hono';
-import { logInfo } from './utils';
+import { logError, logInfo, type WorkerEnv } from './utils';
 
 export const TIMEOUT_MS = {
   gemini: 25_000,
@@ -9,6 +9,7 @@ export const TIMEOUT_MS = {
   driveList: 12_000,
   driveDownload: 15_000,
   docxConverter: 25_000,
+  turnstile: 10_000,
 } as const;
 
 export type CircuitUpstream = 'gemini' | 'youtube-html' | 'web-search';
@@ -235,6 +236,126 @@ export function rateLimitMiddleware(
         },
       );
     }
+    await next();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Cloudflare Turnstile server-side Siteverify middleware (fail closed)
+// ---------------------------------------------------------------------------
+
+export function getExpectedTurnstileHostnames(env: WorkerEnv, reqUrl: string): Set<string> {
+  const configured = (env.TURNSTILE_HOSTNAMES ?? '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  const set = new Set(configured);
+
+  // Only allow localhost / 127.0.0.1 when the Worker itself is actually running on loopback
+  try {
+    const reqHost = new URL(reqUrl).hostname.toLowerCase();
+    if (reqHost === 'localhost' || reqHost === '127.0.0.1') {
+      set.add('localhost');
+      set.add('127.0.0.1');
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return set;
+}
+
+async function readTurnstileToken(c: Context): Promise<string> {
+  const headerToken = c.req.header('x-turnstile-token')?.trim();
+  if (headerToken) return headerToken;
+
+  const contentType = (c.req.header('content-type') ?? '').toLowerCase();
+  try {
+    if (contentType.includes('application/json')) {
+      const cloned = c.req.raw.clone();
+      const body = (await cloned.json()) as Record<string, unknown>;
+      if (typeof body['cf-turnstile-response'] === 'string') {
+        return body['cf-turnstile-response'].trim();
+      }
+    } else if (
+      contentType.includes('multipart/form-data') ||
+      contentType.includes('application/x-www-form-urlencoded')
+    ) {
+      const cloned = c.req.raw.clone();
+      const fd = await cloned.formData();
+      const field = fd.get('cf-turnstile-response');
+      if (typeof field === 'string') return field.trim();
+    }
+  } catch {
+    // Malformed body — treat as missing token
+  }
+  return '';
+}
+
+export function turnstileMiddleware(
+  expectedAction: string,
+): MiddlewareHandler<{ Bindings: WorkerEnv }> {
+  return async (c, next) => {
+    const secret = (c.env.TURNSTILE_SECRET ?? '').trim();
+    const expectedHostnames = getExpectedTurnstileHostnames(c.env, c.req.url);
+
+    // Fail closed if Turnstile is not properly configured
+    if (!secret || expectedHostnames.size === 0) {
+      logError('turnstile_misconfigured', new Error('TURNSTILE_SECRET or TURNSTILE_HOSTNAMES missing'), {
+        action: expectedAction,
+      });
+      return c.json({ error: 'Security verification is temporarily unavailable.' }, 503);
+    }
+
+    const token = await readTurnstileToken(c);
+    if (!token || token.length > 2048) {
+      return c.json(
+        { error: 'Please complete the quick security check and try again.', code: 'TURNSTILE_REQUIRED' },
+        403,
+      );
+    }
+
+    const clientIp = getClientIp(c);
+    const form = new URLSearchParams({
+      secret,
+      response: token,
+    });
+    if (clientIp && clientIp !== 'unknown') {
+      form.set('remoteip', clientIp);
+    }
+
+    let result: { success?: boolean; action?: string; hostname?: string; 'error-codes'?: string[] };
+    try {
+      const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        signal: AbortSignal.timeout(TIMEOUT_MS.turnstile),
+        body: form,
+      });
+      if (!r.ok) throw new Error(`siteverify HTTP ${r.status}`);
+      result = (await r.json()) as typeof result;
+    } catch (err) {
+      logError('turnstile_siteverify_failed', err, { action: expectedAction });
+      return c.json({ error: 'Security verification failed. Please retry.', code: 'TURNSTILE_FAILED' }, 403);
+    }
+
+    const returnedHost = (result.hostname ?? '').trim().toLowerCase();
+    if (
+      !result.success ||
+      result.action !== expectedAction ||
+      !expectedHostnames.has(returnedHost)
+    ) {
+      logInfo('turnstile_rejected', {
+        action: expectedAction,
+        gotAction: result.action,
+        gotHost: returnedHost,
+        errorCodes: result['error-codes'],
+      });
+      return c.json(
+        { error: 'Security check could not be verified. Please try again.', code: 'TURNSTILE_REJECTED' },
+        403,
+      );
+    }
+
     await next();
   };
 }

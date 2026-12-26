@@ -275,6 +275,7 @@ export interface BackendCapabilities {
   geminiConfigured: boolean;
   webSearchConfigured: boolean;
   docxConverterConfigured: boolean;
+  turnstileSiteKey?: string;
   libraryCount: number;
   pyqCount: number;
   notesCount: number;

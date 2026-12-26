@@ -25,7 +25,7 @@ import type {
   TopicExplanation,
 } from '../../shared/types';
 import { downloadElementAsPdf } from '../lib/documents';
-import { explainTopicApi } from '../lib/api';
+import { explainTopicApi, safeExternalUrl } from '../lib/api';
 import { TopicDiagram } from './TopicDiagram';
 import { CodeTraceBlock } from './CodeTraceBlock';
 import {
@@ -1204,7 +1204,7 @@ export function NotesSheetDisplay({ sheet, onStartQuiz }: NotesSheetDisplayProps
                       {currentReaderTopic.youtubeSuggestions!.map((vid, idx) => (
                         <a
                           key={idx}
-                          href={vid.url}
+                          href={safeExternalUrl(vid.url)}
                           target="_blank"
                           rel="noreferrer"
                           className="flex items-start justify-between gap-3 rounded-xl border border-[#E8E5DE] bg-[#FAF9F6] p-3.5 transition hover:border-[#141413] dark:border-[#262623] dark:bg-[#111110] dark:hover:border-[#F4F3EE]"
@@ -1342,7 +1342,7 @@ export function NotesSheetDisplay({ sheet, onStartQuiz }: NotesSheetDisplayProps
                     {sheet.pyqAnalysis.webLinks.map((link, idx) => (
                       <a
                         key={idx}
-                        href={link.url}
+                        href={safeExternalUrl(link.url)}
                         target="_blank"
                         rel="noreferrer"
                         className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[#E8E5DE] px-3.5 py-2.5 text-xs transition hover:border-[#141413] dark:border-[#262623] dark:hover:border-[#F4F3EE]"
@@ -1394,7 +1394,7 @@ export function NotesSheetDisplay({ sheet, onStartQuiz }: NotesSheetDisplayProps
                           </div>
 
                           <a
-                            href={vid.url}
+                            href={safeExternalUrl(vid.url)}
                             target="_blank"
                             rel="noreferrer"
                             className="group inline-flex max-w-full items-center gap-1.5 font-display text-[15px] font-semibold leading-snug tracking-[-0.015em] text-[#141413] transition hover:underline dark:text-[#F4F3EE]"
@@ -1425,7 +1425,7 @@ export function NotesSheetDisplay({ sheet, onStartQuiz }: NotesSheetDisplayProps
                         </div>
 
                         <a
-                          href={vid.url}
+                          href={safeExternalUrl(vid.url)}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full border border-[#D2CEC4] bg-white px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.06em] text-[#141413] transition hover:border-[#141413] dark:border-[#3A3934] dark:bg-[#181816] dark:text-[#F4F3EE] dark:hover:border-[#F4F3EE]"
@@ -1459,7 +1459,7 @@ export function NotesSheetDisplay({ sheet, onStartQuiz }: NotesSheetDisplayProps
                   {sheet.recommendedVideos.map((vid, idx) => (
                     <a
                       key={idx}
-                      href={vid.url}
+                      href={safeExternalUrl(vid.url)}
                       target="_blank"
                       rel="noreferrer"
                       className="group flex items-start justify-between gap-4 py-3.5 transition hover:opacity-80"

@@ -42,14 +42,90 @@ import {
   putEdgeCache,
   rateLimitMiddleware,
   TIMEOUT_MS,
+  turnstileMiddleware,
 } from './resilience';
 
 const app = new Hono<{ Bindings: WorkerEnv }>();
 
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  'https://helpppp.comm-pro.workers.dev',
+]);
+
+const ALLOWED_LIBRARY_EXTENSIONS = new Set([
+  '.pdf',
+  '.docx',
+  '.pptx',
+  '.ppt',
+  '.txt',
+  '.md',
+]);
+
+const ALLOWED_LIBRARY_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.ms-powerpoint',
+  'text/plain',
+  'text/markdown',
+  'application/octet-stream',
+]);
+
+function isAllowedOrigin(origin: string | undefined, env: WorkerEnv): string | null {
+  if (!origin) return null;
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (DEFAULT_ALLOWED_ORIGINS.has(normalized)) return normalized;
+  const extra = (env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  if (extra.includes(normalized)) return normalized;
+  try {
+    const u = new URL(normalized);
+    if (
+      (u.protocol === 'http:' || u.protocol === 'https:') &&
+      (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
+    ) {
+      return normalized;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+// Security headers across all Worker responses
+app.use('*', async (c, next) => {
+  await next();
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('X-Frame-Options', 'DENY');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  c.header(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self' https://challenges.cloudflare.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: blob: https:",
+      "connect-src 'self' https://challenges.cloudflare.com",
+      "frame-src https://challenges.cloudflare.com",
+      "worker-src 'self' blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+    ].join('; '),
+  );
+  if (c.req.url.startsWith('https://')) {
+    c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+});
+
 app.use(
   '/api/*',
   cors({
-    allowHeaders: ['Content-Type', 'x-gemini-api-key'],
+    origin: (origin, c) => isAllowedOrigin(origin, c.env) ?? '',
+    allowHeaders: ['Content-Type', 'x-gemini-api-key', 'x-turnstile-token'],
     allowMethods: ['GET', 'POST', 'OPTIONS'],
   }),
 );
@@ -60,7 +136,7 @@ function getUserGeminiKey(headerValue: string | undefined): string | undefined {
 }
 
 /** Tests a user-provided Gemini API key (sent strictly via header, never logged or stored). */
-app.post('/api/gemini/test', async (c) => {
+app.post('/api/gemini/test', rateLimitMiddleware('gemini-test', 10, 60_000), async (c) => {
   const key = c.req.header('x-gemini-api-key')?.trim() ?? '';
   const result = await testGeminiApiKey(c.env, key);
   return c.json(result, result.ok ? 200 : 400);
@@ -104,6 +180,7 @@ app.get('/api/capabilities', async (c) => {
     geminiConfigured: Boolean(c.env.GEMINI_API_KEY),
     webSearchConfigured: Boolean(c.env.SERPER_API_KEY || c.env.BRAVE_SEARCH_API_KEY),
     docxConverterConfigured: Boolean(c.env.DOCX_CONVERTER_URL),
+    turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || undefined,
     libraryCount,
     pyqCount,
     notesCount,
@@ -118,7 +195,7 @@ app.get('/api/capabilities', async (c) => {
 });
 
 /** YouTube transcript extraction endpoint (with graceful fallback guidance). */
-app.post('/api/youtube/transcript', async (c) => {
+app.post('/api/youtube/transcript', rateLimitMiddleware('youtube-transcript', 20, 60_000), async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { url?: string };
   const url = String(body.url ?? '').trim();
   if (!url) {
@@ -134,7 +211,7 @@ app.post('/api/youtube/transcript', async (c) => {
 });
 
 /** Standalone PYQ lookup endpoint. */
-app.post('/api/pyq/search', async (c) => {
+app.post('/api/pyq/search', rateLimitMiddleware('pyq-search', 20, 60_000), async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
     context?: StudentContext;
     notesText?: string;
@@ -162,7 +239,11 @@ app.post('/api/pyq/search', async (c) => {
 });
 
 /** Main one-click compact notes generator (PDF / DOCX / YouTube + PYQ comparison). */
-app.post('/api/notes/generate', rateLimitMiddleware('notes-generate', 12, 60_000), async (c) => {
+app.post(
+  '/api/notes/generate',
+  rateLimitMiddleware('notes-generate', 12, 60_000),
+  turnstileMiddleware('notes_generate'),
+  async (c) => {
   try {
     const body = (await c.req.json()) as {
       title?: string;
@@ -361,7 +442,11 @@ app.post('/api/notes/generate', rateLimitMiddleware('notes-generate', 12, 60_000
 });
 
 /** Deep-dive / Extend explainer for any single numbered topic card. */
-app.post('/api/notes/explain', rateLimitMiddleware('notes-explain', 30, 60_000), async (c) => {
+app.post(
+  '/api/notes/explain',
+  rateLimitMiddleware('notes-explain', 30, 60_000),
+  turnstileMiddleware('notes_explain'),
+  async (c) => {
   try {
     const body = (await c.req.json()) as {
       topic?: NoteTopic;
@@ -408,7 +493,11 @@ app.post('/api/notes/explain', rateLimitMiddleware('notes-explain', 30, 60_000),
 });
 
 /** Grounded quiz generator (strictly from the student's uploaded notes). */
-app.post('/api/quiz/generate', rateLimitMiddleware('quiz-generate', 15, 60_000), async (c) => {
+app.post(
+  '/api/quiz/generate',
+  rateLimitMiddleware('quiz-generate', 15, 60_000),
+  turnstileMiddleware('quiz_generate'),
+  async (c) => {
   try {
     const body = (await c.req.json()) as {
       notesId?: string;
@@ -456,7 +545,7 @@ app.post('/api/quiz/generate', rateLimitMiddleware('quiz-generate', 15, 60_000),
 });
 
 /** List community-shared PYQs and notes stored in D1 with edge caching & pagination. */
-app.get('/api/library', async (c) => {
+app.get('/api/library', rateLimitMiddleware('library-list', 60, 60_000), async (c) => {
   const q = (c.req.query('q') ?? '').trim();
   const kind = (c.req.query('kind') ?? '').trim();
   const level = (c.req.query('level') ?? '').trim();
@@ -750,6 +839,8 @@ app.get('/api/library/:id/file', async (c) => {
     const headers = new Headers();
     object.writeHttpMetadata(headers);
     headers.set('etag', object.httpEtag);
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('Content-Security-Policy', 'sandbox');
     headers.set(
       'Content-Disposition',
       `attachment; filename="${(row.file_name || 'document.pdf').replace(/[^a-zA-Z0-9._-]/g, '_')}"`,
@@ -773,7 +864,11 @@ async function sha256Hex(bytes: ArrayBuffer | ArrayBufferView): Promise<string> 
 }
 
 /** Upload a community PYQ paper or notes item into Cloudflare R2 + index in D1 (deduplicated by SHA-256). */
-app.post('/api/library', rateLimitMiddleware('library-upload', 20, 60_000), async (c) => {
+app.post(
+  '/api/library',
+  rateLimitMiddleware('library-upload', 15, 60_000),
+  turnstileMiddleware('library_upload'),
+  async (c) => {
   try {
     const formData = await c.req.formData();
     const kind = formData.get('kind') === 'notes' ? 'notes' : 'pyq';
@@ -803,9 +898,16 @@ app.post('/api/library', rateLimitMiddleware('library-upload', 20, 60_000), asyn
       if (file.size > 20 * 1024 * 1024) {
         return c.json({ error: 'File must be under 20 MB.' }, 400);
       }
-      fileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const sanitizedName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const dotIdx = sanitizedName.lastIndexOf('.');
+      const ext = dotIdx >= 0 ? sanitizedName.slice(dotIdx).toLowerCase() : '';
+      const normalizedMime = (file.type || 'application/octet-stream').toLowerCase().split(';')[0].trim();
+      if (!ALLOWED_LIBRARY_EXTENSIONS.has(ext) || !ALLOWED_LIBRARY_MIME_TYPES.has(normalizedMime)) {
+        return c.json({ error: 'Only .pdf, .docx, .pptx, .ppt, .txt, and .md files are allowed.' }, 400);
+      }
+      fileName = sanitizedName;
       fileSize = file.size;
-      fileType = file.type || 'application/octet-stream';
+      fileType = normalizedMime;
       fileBytes = await file.arrayBuffer();
     }
 
@@ -833,13 +935,6 @@ app.post('/api/library', rateLimitMiddleware('library-upload', 20, 60_000), asyn
       }>();
 
     if (existing) {
-      // Attach newly generated notes if the existing file didn't have notes stored yet
-      if (notesJson && (!existing.notes_json || existing.notes_json.length < 10)) {
-        await c.env.DB.prepare(`UPDATE library_items SET notes_json = ? WHERE id = ?`)
-          .bind(notesJson.slice(0, 120000), existing.id)
-          .run();
-        c.executionCtx.waitUntil(purgeTrackedLibraryCache());
-      }
       logInfo('library_upload_duplicate_skipped', { existingId: existing.id, contentHash });
       return c.json({
         ok: true,
@@ -945,7 +1040,7 @@ app.post('/api/library', rateLimitMiddleware('library-upload', 20, 60_000), asyn
 });
 
 /** Lists files in a public Google Drive folder (or probes a single shared file URL). */
-app.post('/api/drive/list', async (c) => {
+app.post('/api/drive/list', rateLimitMiddleware('drive-list', 20, 60_000), async (c) => {
   try {
     const body = (await c.req.json().catch(() => ({}))) as {
       url?: string;
@@ -961,7 +1056,7 @@ app.post('/api/drive/list', async (c) => {
 });
 
 /** Downloads a public Google Drive file or auto-exports Google Docs (.docx) / Slides (.pptx). */
-app.post('/api/drive/download', async (c) => {
+app.post('/api/drive/download', rateLimitMiddleware('drive-download', 15, 60_000), async (c) => {
   try {
     const body = (await c.req.json().catch(() => ({}))) as {
       id?: string;
@@ -997,7 +1092,7 @@ app.post('/api/drive/download', async (c) => {
  * Optional server-side DOCX/PPT -> PDF hook for complex Office layouts.
  * In default mode, helpppp converts .docx -> PDF instantaneously in-browser (free & private).
  */
-app.post('/api/convert/docx', async (c) => {
+app.post('/api/convert/docx', rateLimitMiddleware('convert-docx', 10, 60_000), async (c) => {
   if (!c.env.DOCX_CONVERTER_URL) {
     return c.json(
       {

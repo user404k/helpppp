@@ -38,6 +38,7 @@ import {
   saveUserGeminiKey,
 } from './lib/storage';
 import { ApiKeyPromptModal } from './components/ApiKeyPromptModal';
+import { TurnstileHost } from './components/TurnstileHost';
 import { WordToPdfView } from './components/WordToPdfView';
 import { NotesStudioView } from './components/NotesStudioView';
 import { QuizView } from './components/QuizView';
@@ -654,6 +655,9 @@ export default function App() {
         onDeny={handleDismissKeyPrompt}
         onSaveKey={handleConnectKeyFromPrompt}
       />
+
+      {/* On-demand Cloudflare Turnstile bot verification */}
+      <TurnstileHost />
     </div>
   );
 }

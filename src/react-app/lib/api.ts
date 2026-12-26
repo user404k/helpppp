@@ -13,12 +13,30 @@ import type {
   TopicExplanation,
 } from '../../shared/types';
 import { loadUserGeminiKey } from './storage';
+import { requestTurnstileToken, setTurnstileSiteKey } from './turnstile';
 
-function buildJsonHeaders(extraGeminiKey?: string): Record<string, string> {
+/** Allows only http/https URLs in rendered external links. */
+export function safeExternalUrl(raw?: string): string {
+  if (!raw) return '#';
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return '#';
+  } catch {
+    return '#';
+  }
+}
+
+function buildJsonHeaders(extraGeminiKey?: string, turnstileToken?: string): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const key = (extraGeminiKey ?? loadUserGeminiKey()).trim();
   if (key) {
     headers['x-gemini-api-key'] = key;
+  }
+  if (turnstileToken) {
+    headers['x-turnstile-token'] = turnstileToken;
   }
   return headers;
 }
@@ -48,7 +66,11 @@ export async function fetchCapabilities(): Promise<BackendCapabilities | null> {
   try {
     const res = await fetch('/api/capabilities');
     if (!res.ok) return null;
-    return (await res.json()) as BackendCapabilities;
+    const data = (await res.json()) as BackendCapabilities;
+    if (data.turnstileSiteKey) {
+      setTurnstileSiteKey(data.turnstileSiteKey);
+    }
+    return data;
   } catch {
     return null;
   }
@@ -84,9 +106,10 @@ export async function generateNotesApi(payload: {
   comparePyq: boolean;
   uploadedPyqs: Array<{ name: string; year?: string; text: string }>;
 }): Promise<StudyNotesSheet> {
+  const turnstileToken = await requestTurnstileToken('notes_generate', 'Verify to generate notes');
   const res = await fetch('/api/notes/generate', {
     method: 'POST',
-    headers: buildJsonHeaders(),
+    headers: buildJsonHeaders(undefined, turnstileToken),
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -104,9 +127,10 @@ export async function generateQuizApi(payload: {
   depth: QuizDepth;
   moduleScope: string;
 }): Promise<QuizSessionData> {
+  const turnstileToken = await requestTurnstileToken('quiz_generate', 'Verify to build quiz');
   const res = await fetch('/api/quiz/generate', {
     method: 'POST',
-    headers: buildJsonHeaders(),
+    headers: buildJsonHeaders(undefined, turnstileToken),
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -126,9 +150,10 @@ export async function explainTopicApi(payload: {
   previousExplanation?: string;
   userQuestion?: string;
 }): Promise<TopicExplanation> {
+  const turnstileToken = await requestTurnstileToken('notes_explain', 'Verify to explain topic');
   const res = await fetch('/api/notes/explain', {
     method: 'POST',
-    headers: buildJsonHeaders(),
+    headers: buildJsonHeaders(undefined, turnstileToken),
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -179,8 +204,10 @@ export async function uploadToLibraryApi(formData: FormData): Promise<{
   topics: string[];
   hasFile: boolean;
 }> {
+  const turnstileToken = await requestTurnstileToken('library_upload', 'Verify to share to Library');
   const res = await fetch('/api/library', {
     method: 'POST',
+    headers: { 'x-turnstile-token': turnstileToken },
     body: formData,
   });
   const data = await res.json();

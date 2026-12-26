@@ -5,6 +5,10 @@ export interface WorkerEnv extends Env {
   BRAVE_SEARCH_API_KEY?: string;
   GOOGLE_DRIVE_API_KEY?: string;
   DOCX_CONVERTER_URL?: string;
+  TURNSTILE_SECRET?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_HOSTNAMES?: string;
+  ALLOWED_ORIGINS?: string;
   LIBRARY_BUCKET?: R2Bucket;
 }
 

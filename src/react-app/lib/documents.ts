@@ -1,4 +1,5 @@
 import mammoth from 'mammoth';
+import DOMPurify from 'dompurify';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -300,7 +301,7 @@ export async function parseDocxFile(file: File): Promise<ParsedDocxResult> {
   ]);
 
   return {
-    html: htmlRes.value,
+    html: DOMPurify.sanitize(htmlRes.value),
     text: textRes.value.trim(),
     warnings: htmlRes.messages.map((m) => m.message).slice(0, 5),
   };
@@ -391,16 +392,219 @@ export async function parsePdfFile(file: File): Promise<ParsedPdfResult> {
   };
 }
 
+interface BreakRange {
+  top: number;
+  bottom: number;
+  isHeading?: boolean;
+}
+
 /**
- * Generates a crisp multi-page A4 downloadable PDF directly from a DOM element.
- * Ensures light, clean colors for printing regardless of dark mode.
+ * Checks whether a single horizontal pixel row in a canvas image is visually blank (near-white).
+ * Samples across the row with a small stride so scanning tall canvases stays fast on mobile.
+ */
+function isRowBlank(
+  data: Uint8ClampedArray,
+  width: number,
+  y: number,
+): boolean {
+  const rowOffset = y * width * 4;
+  const stride = Math.max(1, Math.floor(width / 400));
+  for (let x = 0; x < width; x += stride) {
+    const i = rowOffset + x * 4;
+    const a = data[i + 3];
+    if (a < 16) continue;
+    // Any noticeably non-white pixel (text, border, image, shaded box) marks row as occupied
+    if (data[i] < 246 || data[i + 1] < 246 || data[i + 2] < 246) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Scans upward from `idealY` down to `minY` for the cleanest blank gutter between lines/blocks
+ * and returns the vertical midpoint of that blank strip.
+ */
+function findWhitespaceBreak(
+  ctx: CanvasRenderingContext2D,
+  canvasWidth: number,
+  minY: number,
+  idealY: number,
+): number | null {
+  const start = Math.max(0, Math.floor(minY));
+  const end = Math.max(start, Math.floor(idealY));
+  const scanHeight = end - start;
+  if (scanHeight < 4) return null;
+
+  const img = ctx.getImageData(0, start, canvasWidth, scanHeight);
+  const data = img.data;
+
+  // Prefer a blank run of at least 4px (real line gap); fall back to any single white row
+  let runEnd = -1;
+  let runLen = 0;
+  let bestSingle: number | null = null;
+
+  for (let localY = scanHeight - 1; localY >= 0; localY--) {
+    if (isRowBlank(data, canvasWidth, localY)) {
+      if (bestSingle === null) bestSingle = start + localY;
+      if (runLen === 0) runEnd = localY;
+      runLen++;
+      if (runLen >= 6) {
+        // Keep expanding slightly to find the true center of this gutter
+        let rTop = localY;
+        while (rTop > 0 && runEnd - rTop < 28 && isRowBlank(data, canvasWidth, rTop - 1)) {
+          rTop--;
+        }
+        return start + Math.round((rTop + runEnd) / 2);
+      }
+    } else {
+      if (runLen >= 3) {
+        return start + Math.round((localY + 1 + runEnd) / 2);
+      }
+      runLen = 0;
+    }
+  }
+
+  return bestSingle;
+}
+
+/** Checks if a canvas band contains only blank whitespace (to suppress empty trailing pages). */
+function isSliceAllBlank(
+  ctx: CanvasRenderingContext2D,
+  canvasWidth: number,
+  startY: number,
+  endY: number,
+): boolean {
+  const y0 = Math.max(0, Math.floor(startY));
+  const h = Math.max(0, Math.floor(endY) - y0);
+  if (h <= 2) return true;
+  const img = ctx.getImageData(0, y0, canvasWidth, h);
+  const data = img.data;
+  const yStride = Math.max(1, Math.floor(h / 120));
+  for (let y = 0; y < h; y += yStride) {
+    if (!isRowBlank(data, canvasWidth, y)) return false;
+  }
+  return true;
+}
+
+/**
+ * Computes non-overlapping, block-aware page slice boundaries `[startY, endY]` in canvas pixels:
+ * - Never splits inside cards, table rows, code blocks, images, or headings (when they fit on a page)
+ * - Prevents orphaned headings at the bottom of a page
+ * - Falls back to pixel whitespace gutter scanning inside very long paragraphs
+ */
+function computeSmartPageSlices(
+  canvas: HTMLCanvasElement,
+  pageMaxPx: number,
+  avoidRangesPx: BreakRange[],
+  candidateYsPx: number[],
+): Array<{ startY: number; endY: number }> {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const totalHeight = canvas.height;
+  const slices: Array<{ startY: number; endY: number }> = [];
+
+  let cursor = 0;
+  const minFillRatio = 0.42;
+  const maxAtomicHeight = pageMaxPx * 0.92;
+
+  // Sort atomic ranges once by top
+  const sortedAvoid = [...avoidRangesPx]
+    .filter((r) => r.bottom > r.top && r.bottom - r.top <= maxAtomicHeight)
+    .sort((a, b) => a.top - b.top);
+
+  while (cursor < totalHeight - 2) {
+    const remaining = totalHeight - cursor;
+    if (remaining <= pageMaxPx) {
+      if (!ctx || !isSliceAllBlank(ctx, canvas.width, cursor, totalHeight)) {
+        slices.push({ startY: Math.round(cursor), endY: totalHeight });
+      }
+      break;
+    }
+
+    const idealEnd = cursor + pageMaxPx;
+    const minBreakY = cursor + pageMaxPx * minFillRatio;
+    let chosenEnd: number | null = null;
+
+    // 1. Check if idealEnd cuts strictly inside an atomic block (card, row, heading+lead, image, pre)
+    let blockingTop: number | null = null;
+    for (const range of sortedAvoid) {
+      if (range.top > cursor + 24 && range.top < idealEnd && range.bottom > idealEnd) {
+        if (blockingTop === null || range.top < blockingTop) {
+          blockingTop = range.top;
+        }
+      }
+    }
+
+    if (blockingTop !== null && blockingTop >= minBreakY) {
+      // Pull break cleanly just above the atomic block
+      if (ctx) {
+        const snapped = findWhitespaceBreak(
+          ctx,
+          canvas.width,
+          Math.max(minBreakY - 24, blockingTop - 48),
+          blockingTop + 2,
+        );
+        chosenEnd = snapped ?? Math.floor(blockingTop);
+      } else {
+        chosenEnd = Math.floor(blockingTop);
+      }
+    }
+
+    // 2. Otherwise pick the lowest clean DOM candidate boundary in [minBreakY, idealEnd]
+    if (chosenEnd === null) {
+      const safeCandidates = candidateYsPx.filter((y) => y >= minBreakY && y <= idealEnd);
+      for (let i = safeCandidates.length - 1; i >= 0; i--) {
+        const cand = safeCandidates[i];
+        const insideAvoid = sortedAvoid.some((r) => cand > r.top + 2 && cand < r.bottom - 2);
+        if (!insideAvoid) {
+          if (ctx) {
+            const snapped = findWhitespaceBreak(
+              ctx,
+              canvas.width,
+              Math.max(minBreakY, cand - 18),
+              Math.min(idealEnd, cand + 6),
+            );
+            chosenEnd = snapped ?? Math.floor(cand);
+          } else {
+            chosenEnd = Math.floor(cand);
+          }
+          break;
+        }
+      }
+    }
+
+    // 3. Fallback: pixel-level whitespace gutter scan inside long blocks/paragraphs
+    if (chosenEnd === null && ctx) {
+      chosenEnd = findWhitespaceBreak(ctx, canvas.width, minBreakY, idealEnd);
+    }
+
+    // 4. Final safety clamp guarantees forward progress
+    if (chosenEnd === null || chosenEnd <= cursor + 24 || chosenEnd > idealEnd) {
+      chosenEnd = Math.floor(idealEnd);
+    }
+
+    slices.push({ startY: Math.round(cursor), endY: Math.round(chosenEnd) });
+    cursor = Math.round(chosenEnd);
+  }
+
+  return slices;
+}
+
+/**
+ * Generates a crisp, properly paginated multi-page A4 PDF directly from a DOM element.
+ * - Crops each page cleanly (zero bleed/overlap in top or bottom margins)
+ * - Breaks between blocks, slide cards, table rows, and text lines (never cuts mid-line)
+ * - Keeps headings attached to the content below them and adds subtle running page numbers
+ * - Always exports crisp dark-ink-on-white-paper regardless of dark mode
  */
 export async function downloadElementAsPdf(
   element: HTMLElement,
   fileName: string,
-  options?: { compactMarginMm?: number; scale?: number },
+  options?: { compactMarginMm?: number; scale?: number; title?: string },
 ): Promise<void> {
-  const margin = options?.compactMarginMm ?? 10;
+  const sideMargin = options?.compactMarginMm ?? 14;
+  const topMargin = Math.max(12, Math.min(18, sideMargin + 2));
+  const bottomMargin = Math.max(14, Math.min(20, sideMargin + 4));
   const requestedScale = options?.scale ?? 2;
   const captureWidth = Math.max(element.scrollWidth, 820);
   const captureHeight = Math.max(element.scrollHeight, 600);
@@ -411,9 +615,23 @@ export async function downloadElementAsPdf(
     Math.max(0.5, Math.sqrt(maxSafePixels / (captureWidth * captureHeight))),
   );
 
+  // Clean human-readable title for PDF metadata and subtle running footer
+  const rawTitle =
+    options?.title ||
+    fileName
+      .replace(/\.(pdf|docx|pptx|ppt)$/i, '')
+      .replace(/-helpppp-notes$/i, '')
+      .replace(/[_-]+/g, ' ')
+      .trim();
+  const displayTitle = rawTitle.length > 72 ? `${rawTitle.slice(0, 71).trim()}…` : rawTitle || 'helpppp. document';
+
   // Assign a temporary marker so onclone can find the exact target element reliably
   const markerId = `pdf-export-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   element.setAttribute('data-pdf-export-id', markerId);
+
+  const avoidRangesCss: BreakRange[] = [];
+  const candidateSet = new Set<number>();
+  let clonedHeightCss = 0;
 
   let canvas: HTMLCanvasElement;
   try {
@@ -435,10 +653,19 @@ export async function downloadElementAsPdf(
           clonedEl.style.color = '#141413';
           clonedEl.style.boxShadow = 'none';
           clonedEl.style.border = 'none';
-          if (clonedEl.offsetWidth < captureWidth) {
-            clonedEl.style.width = `${captureWidth}px`;
-            clonedEl.style.maxWidth = 'none';
+          clonedEl.style.borderRadius = '0';
+          // Let jsPDF control exact A4 margins so page edges never double-pad
+          clonedEl.style.padding = '0';
+          clonedEl.style.margin = '0';
+          clonedEl.style.width = `${captureWidth}px`;
+          clonedEl.style.maxWidth = 'none';
+
+          // Trim stray top margin on the very first visible block for crisp Page 1 alignment
+          const firstChild = clonedEl.firstElementChild as HTMLElement | null;
+          if (firstChild) {
+            firstChild.style.marginTop = '0';
           }
+
           clonedEl.querySelectorAll<HTMLElement>('.no-print').forEach((node) => {
             node.style.display = 'none';
           });
@@ -463,6 +690,7 @@ export async function downloadElementAsPdf(
           // Ensure scrollable mobile tables expand fully inside exported PDF
           clonedEl.querySelectorAll<HTMLElement>('table').forEach((tbl) => {
             tbl.style.display = 'table';
+            tbl.style.width = '100%';
             tbl.style.overflow = 'visible';
           });
           // Expand all code dry-run trace lists & function tables inside exported PDF
@@ -471,6 +699,40 @@ export async function downloadElementAsPdf(
               node.classList.remove('hidden');
               node.style.display = 'block';
             }
+          });
+
+          // Measure layout AFTER all print expansions so slice boundaries match rendered pixels exactly
+          const rootRect = clonedEl.getBoundingClientRect();
+          clonedHeightCss = Math.max(clonedEl.scrollHeight, rootRect.height);
+
+          const avoidSelector =
+            '.slide-card, [data-topic-card="true"], .print-break-inside-avoid, .topic-mermaid-wrap, tr, pre, blockquote, figure, img, svg';
+          clonedEl.querySelectorAll<HTMLElement>(avoidSelector).forEach((el) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.height <= 2 || rect.width <= 2) return;
+            const top = rect.top - rootRect.top;
+            const bottom = rect.bottom - rootRect.top;
+            avoidRangesCss.push({ top, bottom });
+            candidateSet.add(Math.round(top));
+            candidateSet.add(Math.round(bottom));
+          });
+
+          // Keep headings attached to the first few lines of content below them (no orphan headings)
+          clonedEl.querySelectorAll<HTMLElement>('h1, h2, h3, h4').forEach((heading) => {
+            const rect = heading.getBoundingClientRect();
+            if (rect.height <= 2) return;
+            const top = rect.top - rootRect.top;
+            const bottom = rect.bottom - rootRect.top;
+            avoidRangesCss.push({ top, bottom: bottom + 56, isHeading: true });
+            candidateSet.add(Math.round(top));
+          });
+
+          // Collect safe paragraph/block boundary candidates
+          const breakSelector = 'p, li, div, section, article, table, ul, ol, hr, .slide-card, [data-topic-card="true"]';
+          clonedEl.querySelectorAll<HTMLElement>(breakSelector).forEach((el) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.height <= 2) return;
+            candidateSet.add(Math.round(rect.bottom - rootRect.top));
           });
         }
       },
@@ -486,28 +748,95 @@ export async function downloadElementAsPdf(
     compress: true,
   });
 
+  pdf.setProperties({
+    title: displayTitle,
+    creator: 'helpppp.',
+  });
+
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
-  const printableWidth = pageWidth - margin * 2;
-  const printableHeight = pageHeight - margin * 2;
+  const printableWidth = pageWidth - sideMargin * 2;
+  const printableHeight = pageHeight - topMargin - bottomMargin;
 
-  const imgWidth = printableWidth;
-  const imgHeight = (canvas.height * imgWidth) / canvas.width;
+  // Map CSS px offsets cleanly into master canvas pixel offsets
+  const scaleY = clonedHeightCss > 0 ? canvas.height / clonedHeightCss : scale;
+  const pageMaxPx = (printableHeight / printableWidth) * canvas.width;
 
-  const imgData = canvas.toDataURL('image/jpeg', 0.94);
+  const avoidRangesPx = avoidRangesCss.map((r) => ({
+    top: r.top * scaleY,
+    bottom: r.bottom * scaleY,
+    isHeading: r.isHeading,
+  }));
+  const candidateYsPx = Array.from(candidateSet)
+    .map((y) => y * scaleY)
+    .sort((a, b) => a - b);
 
-  let heightLeft = imgHeight;
-  let position = margin;
+  const slices = computeSmartPageSlices(canvas, pageMaxPx, avoidRangesPx, candidateYsPx);
+  const totalPages = Math.max(1, slices.length);
 
-  pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST');
-  heightLeft -= printableHeight;
+  // Reusable per-page crop canvas — strictly clips each page so nothing bleeds into margins
+  const sliceCanvas = document.createElement('canvas');
+  sliceCanvas.width = canvas.width;
 
-  while (heightLeft > 2) {
-    position = margin - (imgHeight - heightLeft);
-    pdf.addPage();
-    pdf.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight, undefined, 'FAST');
-    heightLeft -= printableHeight;
+  for (let i = 0; i < slices.length; i++) {
+    const { startY, endY } = slices[i];
+    const sliceHeightPx = Math.max(1, endY - startY);
+
+    sliceCanvas.height = sliceHeightPx;
+    const sCtx = sliceCanvas.getContext('2d');
+    if (sCtx) {
+      sCtx.fillStyle = '#ffffff';
+      sCtx.fillRect(0, 0, sliceCanvas.width, sliceHeightPx);
+      sCtx.drawImage(
+        canvas,
+        0,
+        startY,
+        canvas.width,
+        sliceHeightPx,
+        0,
+        0,
+        sliceCanvas.width,
+        sliceHeightPx,
+      );
+    }
+
+    if (i > 0) {
+      pdf.addPage();
+    }
+
+    const sliceMmHeight = (sliceHeightPx * printableWidth) / canvas.width;
+    const pageImg = sliceCanvas.toDataURL('image/jpeg', 0.95);
+    pdf.addImage(
+      pageImg,
+      'JPEG',
+      sideMargin,
+      topMargin,
+      printableWidth,
+      Math.min(sliceMmHeight, printableHeight),
+      undefined,
+      'FAST',
+    );
+
+    // Subtle monochrome running footer (crisp vector text, never pixelated)
+    const footerRuleY = pageHeight - 10;
+    pdf.setDrawColor(232, 229, 222); // #E8E5DE
+    pdf.setLineWidth(0.2);
+    pdf.line(sideMargin, footerRuleY, pageWidth - sideMargin, footerRuleY);
+
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(142, 139, 132); // #8E8B84
+    pdf.text(displayTitle, sideMargin, pageHeight - 6.2);
+    pdf.text(`Page ${i + 1} of ${totalPages}`, pageWidth - sideMargin, pageHeight - 6.2, {
+      align: 'right',
+    });
   }
+
+  // Release canvas memory promptly (helpful on iPad/iOS Safari)
+  sliceCanvas.width = 0;
+  sliceCanvas.height = 0;
+  canvas.width = 0;
+  canvas.height = 0;
 
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.pdf$/i, '');
   pdf.save(`${safeName || 'helpppp-document'}.pdf`);

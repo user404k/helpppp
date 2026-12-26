@@ -29,7 +29,9 @@
   "vars": {
     "APP_NAME": "helpppp",
     "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    "GEMINI_MODEL": "gemini-4-hydrogen"
+    "GEMINI_MODEL": "gemini-4-hydrogen",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHDJaIF4nWdgSC_a",
+    "TURNSTILE_HOSTNAMES": "helpppp.comm-pro.workers.dev"
   },
   "observability": {
     "enabled": true,

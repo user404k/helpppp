@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { NoteTopic, TopicExplanation } from '../../shared/types';
+import { safeExternalUrl } from '../lib/api';
 
 interface TopicMasteryLadderProps {
   topic: NoteTopic;
@@ -455,7 +456,7 @@ export function TopicMasteryLadder({
               {topic.youtubeSuggestions!.map((vid, idx) => (
                 <a
                   key={idx}
-                  href={vid.url}
+                  href={safeExternalUrl(vid.url)}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-start justify-between gap-3 rounded-xl border border-[#E8E5DE] bg-[#FAF9F6] p-3.5 transition hover:border-[#141413] dark:border-[#262623] dark:bg-[#111110] dark:hover:border-[#F4F3EE]"

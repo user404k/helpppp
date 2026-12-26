@@ -13,14 +13,15 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "dompurify": "^3.5.2",
     "hono": "^4.10.0",
     "html2canvas": "^1.4.1",
-    "jspdf": "^2.5.2",
+    "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
     "lucide-react": "^0.511.0",
     "mammoth": "^1.9.1",
     "mermaid": "^13.0.0",
-    "pdfjs-dist": "^5.3.31",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

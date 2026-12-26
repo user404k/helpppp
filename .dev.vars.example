@@ -15,3 +15,7 @@
 
 # Optional server-side Word (.docx) -> PDF converter endpoint for complex layouts (e.g. LibreOffice service):
 # DOCX_CONVERTER_URL=https://your-converter.example.com/convert
+
+# Cloudflare Turnstile bot verification (required for /api/notes/*, /api/quiz/generate, POST /api/library):
+# TURNSTILE_SECRET=your_turnstile_secret_here
+# TURNSTILE_HOSTNAMES=localhost,127.0.0.1
