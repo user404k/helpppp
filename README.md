@@ -1,5 +1,7 @@
 # helpppp. — One-Click Student Study Studio
 
+[![helpppp. — One-Click Student Study Studio](./public/og-image.jpg)](https://helpppp.comm-pro.workers.dev)
+
 **[Open Live App → https://helpppp.comm-pro.workers.dev](https://helpppp.comm-pro.workers.dev)**
 
 A fast, zero-ad, zero-login student workspace powered by **React + Vite + Tailwind CSS** on the frontend and **Cloudflare Workers + Hono + D1 + R2 + Workers AI + Turnstile** on the backend.
