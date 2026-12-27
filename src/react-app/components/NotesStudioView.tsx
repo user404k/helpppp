@@ -421,51 +421,51 @@ export function NotesStudioView({
       });
       onSheetGenerated(sheet);
 
-      // Auto-save uploaded PDFs & generated notes to the shared Library (exact SHA-256 deduplication!)
+      // Only share uploaded PDFs/PYQs to the public Library when the student explicitly opted in
       const statusParts: string[] = [];
-      if (rawPdfFile && docToUse) {
-        const fd = new FormData();
-        fd.append('kind', 'notes');
-        fd.append('title', docToUse.title);
-        fd.append('level', ctxToUse.grade || ctxToUse.level);
-        fd.append('institution', ctxToUse.institution);
-        fd.append('branch', ctxToUse.branch);
-        fd.append('semester', ctxToUse.semester);
-        fd.append('subject', ctxToUse.subject || docToUse.title);
-        fd.append('extractedText', docToUse.text.slice(0, 60000));
-        fd.append('notesJson', JSON.stringify(sheet).slice(0, 120000));
-        fd.append('pageCount', String(docToUse.pageCount || 0));
-        fd.append('file', rawPdfFile);
-        const up = await uploadToLibraryApi(fd).catch(() => null);
-        if (up?.duplicate) {
-          statusParts.push('Exact PDF already in Library — skipped saving a duplicate copy.');
-        } else if (up?.ok) {
-          statusParts.push('Saved anonymously to Library → Uploaded Notes & PDFs.');
+      if (shareToCommunity) {
+        if (rawPdfFile && docToUse) {
+          const fd = new FormData();
+          fd.append('kind', 'notes');
+          fd.append('title', docToUse.title);
+          fd.append('level', ctxToUse.grade || ctxToUse.level);
+          fd.append('institution', ctxToUse.institution);
+          fd.append('branch', ctxToUse.branch);
+          fd.append('semester', ctxToUse.semester);
+          fd.append('subject', ctxToUse.subject || docToUse.title);
+          fd.append('extractedText', docToUse.text.slice(0, 60000));
+          fd.append('notesJson', JSON.stringify(sheet).slice(0, 120000));
+          fd.append('pageCount', String(docToUse.pageCount || 0));
+          fd.append('file', rawPdfFile);
+          const up = await uploadToLibraryApi(fd).catch(() => null);
+          if (up?.duplicate) {
+            statusParts.push('Exact PDF already in Library — skipped saving a duplicate copy.');
+          } else if (up?.ok) {
+            statusParts.push('Saved anonymously to Library → Uploaded Notes & PDFs.');
+          }
         }
-      }
-      for (const pyq of localPyqs) {
-        const fd = new FormData();
-        fd.append('kind', 'pyq');
-        fd.append('title', pyq.name.replace(/\.pdf$/i, ''));
-        fd.append('level', ctxToUse.grade || ctxToUse.level);
-        fd.append('institution', ctxToUse.institution);
-        fd.append('branch', ctxToUse.branch);
-        fd.append('semester', ctxToUse.semester);
-        fd.append('subject', ctxToUse.subject || title);
-        fd.append('examYear', pyq.year || '');
-        fd.append('extractedText', pyq.text.slice(0, 60000));
-        if (pyq.file) fd.append('file', pyq.file);
-        const up = await uploadToLibraryApi(fd).catch(() => null);
-        if (up?.duplicate) {
-          statusParts.push(`${pyq.name} already in Library (no duplicate saved).`);
-        } else if (up?.ok) {
-          statusParts.push(`${pyq.name} added to Library → PYQs.`);
+        for (const pyq of localPyqs) {
+          const fd = new FormData();
+          fd.append('kind', 'pyq');
+          fd.append('title', pyq.name.replace(/\.pdf$/i, ''));
+          fd.append('level', ctxToUse.grade || ctxToUse.level);
+          fd.append('institution', ctxToUse.institution);
+          fd.append('branch', ctxToUse.branch);
+          fd.append('semester', ctxToUse.semester);
+          fd.append('subject', ctxToUse.subject || title);
+          fd.append('examYear', pyq.year || '');
+          fd.append('extractedText', pyq.text.slice(0, 60000));
+          if (pyq.file) fd.append('file', pyq.file);
+          const up = await uploadToLibraryApi(fd).catch(() => null);
+          if (up?.duplicate) {
+            statusParts.push(`${pyq.name} already in Library (no duplicate saved).`);
+          } else if (up?.ok) {
+            statusParts.push(`${pyq.name} added to Library → PYQs.`);
+          }
         }
       }
       if (statusParts.length > 0) {
         setShareSuccess(statusParts.join(' · '));
-      } else if (shareToCommunity) {
-        setShareSuccess('Shared anonymously to the Library.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong generating notes.');

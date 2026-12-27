@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Layers,
   RotateCcw,
   Loader2,
   Check,
@@ -8,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { QuizDepth, QuizQuestion, QuizSessionData, StudyNotesSheet } from '../../shared/types';
 import { generateQuizApi } from '../lib/api';
+import { FlashcardsMode } from './FlashcardsMode';
 
 interface QuizViewProps {
   sheet: StudyNotesSheet | null;
@@ -16,6 +18,7 @@ interface QuizViewProps {
 
 export function QuizView({ sheet, onGoToNotes }: QuizViewProps) {
   const [depth, setDepth] = useState<QuizDepth>('standard');
+  const [flashcardsOpen, setFlashcardsOpen] = useState(false);
   const [session, setSession] = useState<QuizSessionData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -38,6 +41,32 @@ export function QuizView({ sheet, onGoToNotes }: QuizViewProps) {
       revealRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [revealed]);
+
+  const activeQuestion = queue[currentIndex];
+  const handleSubmitMcqRef = useRef<(idx: number) => void>(() => {});
+  const handleNextRef = useRef<(overrideCorrect?: boolean) => void>(() => {});
+
+  useEffect(() => {
+    if (!sheet || !session || finished || flashcardsOpen || !activeQuestion) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (activeQuestion.type === 'mcq' && !revealed) {
+        const lower = e.key.toLowerCase();
+        const letterIdx = ['a', 'b', 'c', 'd'].indexOf(lower);
+        const numIdx = ['1', '2', '3', '4'].indexOf(lower);
+        const pick = letterIdx >= 0 ? letterIdx : numIdx;
+        if (pick >= 0 && pick < activeQuestion.options.length) {
+          e.preventDefault();
+          handleSubmitMcqRef.current(pick);
+        }
+      } else if (activeQuestion.type === 'mcq' && revealed && e.key === 'Enter') {
+        e.preventDefault();
+        handleNextRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sheet, session, finished, flashcardsOpen, activeQuestion, revealed]);
 
   const startQuiz = async (chosenDepth: QuizDepth = depth) => {
     if (!sheet) return;
@@ -95,7 +124,11 @@ export function QuizView({ sheet, onGoToNotes }: QuizViewProps) {
     );
   }
 
-  const currentQuestion = queue[currentIndex];
+  const currentQuestion = activeQuestion;
+
+  if (flashcardsOpen && sheet) {
+    return <FlashcardsMode sheet={sheet} onExit={() => setFlashcardsOpen(false)} />;
+  }
 
   const handleSubmitMcq = (optionIdx: number) => {
     if (revealed || !currentQuestion) return;
@@ -159,6 +192,9 @@ export function QuizView({ sheet, onGoToNotes }: QuizViewProps) {
     setFinished(true);
   };
 
+  handleSubmitMcqRef.current = handleSubmitMcq;
+  handleNextRef.current = handleNext;
+
   // Pre-quiz minimal setup screen
   if (!session) {
     return (
@@ -206,6 +242,15 @@ export function QuizView({ sheet, onGoToNotes }: QuizViewProps) {
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Start Quiz'}
             {!loading && <ArrowRight className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFlashcardsOpen(true)}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-[#D2CEC4] bg-white px-6 py-3 font-display text-[13.5px] font-semibold text-[#141413] transition hover:border-[#141413] dark:border-[#3A3934] dark:bg-[#181816] dark:text-[#F4F3EE] dark:hover:border-[#F4F3EE]"
+          >
+            <Layers className="h-4 w-4" />
+            Flashcards (instant · {sheet.topics.length} topics)
           </button>
         </div>
 

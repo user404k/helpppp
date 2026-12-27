@@ -1,0 +1,18 @@
+{
+  "name": "helpppp. — One-Click Student Study Studio",
+  "short_name": "helpppp.",
+  "description": "Convert Word & PPT to PDF, generate compact exam-ready notes from PDFs & YouTube, compare PYQs, and drill with flashcards & note-grounded quizzes.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#141413",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

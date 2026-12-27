@@ -23,9 +23,13 @@ A fast, zero-ad, zero-login student workspace powered by **React + Vite + Tailwi
 4. **Strictly Note-Grounded Quiz & Mastery Loop**
    - Choose depth: **Quick** (1/topic), **Standard** (2–3/topic), or **Exam-Ready** (3+/topic).
    - Wrong answers teach strictly using the **exact excerpt from your uploaded notes** (no outside internet info) and queue missed questions into a Retry Round until mastered.
-5. **Saved History & Dark Mode**
-   - Modern Notion/Linear aesthetic with dark mode toggle and print-ready light PDF sheets.
-   - Personal study history saved locally in your browser (`localStorage`) — zero accounts required.
+5. **Active-Recall Flashcards, Command Palette (`⌘K`), Focus Timer & Exports**
+   - Launch instant offline **3D-style Flashcards** (`Space` to flip, `1`/`2`/`3` for Again / Good / Easy with automatic spaced-repetition re-queue) directly from any generated study sheet.
+   - Press **`⌘K` / `Ctrl+K`** to jump between tabs, search active sheet topics, toggle dark/light paper, toggle the **Focus Timer** (Pomodoro with gentle Web Audio chime), or export.
+   - One-click **Markdown (`.md`)** (Notion / Obsidian / GitHub) and **Anki Flashcards (`.csv`)** exports alongside clean multi-page A4 PDF export.
+   - Installable **PWA** (`manifest.webmanifest`) with dark mode toggle and local study history (`localStorage`) — zero accounts required.
+6. **Hardened Security by Default**
+   - Protected by **Cloudflare Turnstile** (fail-closed server-side Siteverify on AI & upload routes), strict CORS allowlist, Content Security Policy (CSP), HSTS, `DOMPurify` sanitization, upload allowlisting, and per-route rate limiting.
 
 ---
 

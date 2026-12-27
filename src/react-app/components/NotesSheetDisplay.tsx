@@ -26,6 +26,7 @@ import type {
 } from '../../shared/types';
 import { downloadElementAsPdf } from '../lib/documents';
 import { explainTopicApi, safeExternalUrl } from '../lib/api';
+import { exportSheetAsAnkiCsv, exportSheetAsMarkdown } from '../lib/exports';
 import { TopicDiagram } from './TopicDiagram';
 import { CodeTraceBlock } from './CodeTraceBlock';
 import {
@@ -601,6 +602,22 @@ export function NotesSheetDisplay({ sheet, onStartQuiz }: NotesSheetDisplayProps
           >
             {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
             Download PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => exportSheetAsMarkdown(sheet)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#D2CEC4] bg-white px-3.5 py-2 text-xs font-medium text-[#141413] transition hover:border-[#141413] dark:border-[#3A3934] dark:bg-[#181816] dark:text-[#F4F3EE]"
+            title="Export as Notion / Obsidian Markdown"
+          >
+            .md
+          </button>
+          <button
+            type="button"
+            onClick={() => exportSheetAsAnkiCsv(sheet)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#D2CEC4] bg-white px-3.5 py-2 text-xs font-medium text-[#141413] transition hover:border-[#141413] dark:border-[#3A3934] dark:bg-[#181816] dark:text-[#F4F3EE]"
+            title="Export Anki / Quizlet Flashcards CSV"
+          >
+            Anki CSV
           </button>
           <button
             type="button"

@@ -39,6 +39,9 @@ import {
 } from './lib/storage';
 import { ApiKeyPromptModal } from './components/ApiKeyPromptModal';
 import { TurnstileHost } from './components/TurnstileHost';
+import { CommandPalette } from './components/CommandPalette';
+import { FocusTimer } from './components/FocusTimer';
+import { exportSheetAsAnkiCsv, exportSheetAsMarkdown } from './lib/exports';
 import { WordToPdfView } from './components/WordToPdfView';
 import { NotesStudioView } from './components/NotesStudioView';
 import { QuizView } from './components/QuizView';
@@ -67,6 +70,8 @@ export default function App() {
   const [testingKey, setTestingKey] = useState(false);
   const [keyStatus, setKeyStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [collapsedSubjects, setCollapsedSubjects] = useState<Record<string, boolean>>({});
+  const [showPalette, setShowPalette] = useState(false);
+  const [showTimer, setShowTimer] = useState(false);
 
   const openKeyDrawer = () => {
     setKeyDraft(userGeminiKey);
@@ -154,6 +159,17 @@ export default function App() {
     void fetchCapabilities().then((caps) => {
       if (caps) setCapabilities(caps);
     });
+  }, []);
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowPalette((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, []);
 
   useEffect(() => {
@@ -358,15 +374,32 @@ export default function App() {
       <footer className="no-print pb-24 pt-5 sm:py-5">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-3 px-4 font-mono text-[11px] text-[#96938D] sm:justify-between sm:px-8 dark:text-[#6F6C66]">
           <span>free · no ads · no login · cloudflare backend</span>
-          <span className="hidden sm:inline">
-            {userGeminiKey
-              ? 'your gemini key active'
-              : capabilities?.workersAiConfigured
-                ? 'workers ai active'
-                : capabilities?.geminiConfigured
-                  ? 'gemini active'
-                  : 'helpppp studio'}
-          </span>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setShowTimer((t) => !t)}
+              className="transition hover:text-[#141413] dark:hover:text-[#F4F3EE]"
+            >
+              {showTimer ? 'hide timer' : 'focus timer'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPalette(true)}
+              className="hidden items-center gap-1 rounded-md border border-[#E8E5DE] px-1.5 py-0.5 text-[10px] transition hover:border-[#141413] hover:text-[#141413] sm:inline-flex dark:border-[#262623] dark:hover:border-[#F4F3EE] dark:hover:text-[#F4F3EE]"
+              title="Open Quick Command Palette"
+            >
+              ⌘K
+            </button>
+            <span className="hidden sm:inline">
+              {userGeminiKey
+                ? 'your gemini key active'
+                : capabilities?.workersAiConfigured
+                  ? 'workers ai active'
+                  : capabilities?.geminiConfigured
+                    ? 'gemini active'
+                    : 'helpppp studio'}
+            </span>
+          </div>
         </div>
       </footer>
 
@@ -651,10 +684,38 @@ export default function App() {
 
       {/* Centered API Key Prompt (Accept / Deny) */}
       <ApiKeyPromptModal
-        open={showKeyPrompt && !showHistory && !showKeyDrawer && !userGeminiKey}
+        open={showKeyPrompt && !showHistory && !showKeyDrawer && !showPalette && !userGeminiKey}
         onDeny={handleDismissKeyPrompt}
         onSaveKey={handleConnectKeyFromPrompt}
       />
+
+      {/* Quick Command Palette (⌘K / Ctrl+K) */}
+      <CommandPalette
+        open={showPalette}
+        onClose={() => setShowPalette(false)}
+        isDark={isDark}
+        activeSheet={activeSheet}
+        onNavigate={handleSelectTab}
+        onToggleTheme={() => setIsDark((d) => !d)}
+        onOpenSaved={() => setShowHistory(true)}
+        onOpenKeyDrawer={openKeyDrawer}
+        onToggleTimer={() => setShowTimer((t) => !t)}
+        onExportMarkdown={() => {
+          if (activeSheet) exportSheetAsMarkdown(activeSheet);
+        }}
+        onExportAnki={() => {
+          if (activeSheet) exportSheetAsAnkiCsv(activeSheet);
+        }}
+        onJumpToTopic={(topicId) => {
+          setActiveTab('notes');
+          window.setTimeout(() => {
+            document.getElementById(topicId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 80);
+        }}
+      />
+
+      {/* Minimal Floating Exam Focus Timer */}
+      <FocusTimer open={showTimer} onClose={() => setShowTimer(false)} />
 
       {/* On-demand Cloudflare Turnstile bot verification */}
       <TurnstileHost />
